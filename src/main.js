@@ -19,7 +19,9 @@ import { createSpiritRock, SPIRIT_ROCK_POS } from './spirit-rock.js';
 import { createAudio } from './audio.js';
 import { createMinimap } from './minimap.js';
 import { createUI } from './ui.js';
-import { setTimeOfDay, getTimeOfDay } from './look.js';
+import { setTimeOfDay, getTimeOfDay, U } from './look.js';
+import { buildWater } from './water.js';
+import { buildProps } from './props.js';
 
 const $ = id => document.getElementById(id);
 const bar = (p, text) => { $('bar').style.transform = `scaleX(${p})`; if (text) $('status').textContent = text; };
@@ -73,10 +75,12 @@ async function main() {
   const landmarks = buildLandmarks(buildings.records, heightAt);
   scene.add(buildings.group, landmarks.group);
 
-  bar(0.8, 'Trees and sky'); await tick();
+  bar(0.8, 'Trees, water, props and sky'); await tick();
   const trees = buildTrees(data, heightAt, buildings, ground);
+  const water = buildWater(data, heightAt);
+  const props = buildProps(data, heightAt, buildings, ground);
   const sky = buildSky();
-  scene.add(trees.group, sky.mesh);
+  scene.add(trees.group, water.mesh, props.group, sky.mesh);
 
   const audio = createAudio();
   const unlockAudio = () => audio.unlock();
@@ -198,8 +202,76 @@ async function main() {
 
   addEventListener('resize', applyQuality); applyQuality();
 
+  // ---- orthographic sun shadow pass (texel-snapped around focus, throttled by quality)
+  const shadowSize = touch.isTouch ? 1024 : 2048;
+  const shadowTarget = new THREE.WebGLRenderTarget(shadowSize, shadowSize, {
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    type: THREE.UnsignedByteType,
+  });
+  const shadowRadius = 95;
+  const shadowCam = new THREE.OrthographicCamera(-shadowRadius, shadowRadius, shadowRadius, -shadowRadius, 1, 320);
+  const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  const _shadowMat = new THREE.Matrix4();
+  const _sunPos = new THREE.Vector3();
+  let shadowFrame = 0;
+
+  function renderShadows(focus) {
+    const sunDir = U.uSunDir.value;
+    if (sunDir.y < 0.04) { U.uShadowParams.value.x = 0; return; }
+    const cadence = qualityMode === 'Low' ? 3 : qualityMode === 'Medium' ? 2 : 1;
+    if (shadowFrame++ % cadence !== 0 && U.uShadowParams.value.x > 0) return;
+
+    // Snap focus in light space to texel increments to prevent shadow shimmer
+    _sunPos.copy(focus).addScaledVector(sunDir, 150);
+    shadowCam.position.copy(_sunPos);
+    shadowCam.lookAt(focus);
+    shadowCam.updateMatrixWorld(true);
+    const texelWorld = (shadowRadius * 2) / shadowSize;
+    const ls = focus.clone().applyMatrix4(shadowCam.matrixWorldInverse);
+    ls.x = Math.round(ls.x / texelWorld) * texelWorld;
+    ls.y = Math.round(ls.y / texelWorld) * texelWorld;
+    const snapped = ls.applyMatrix4(shadowCam.matrixWorld);
+    shadowCam.position.copy(snapped).addScaledVector(sunDir, 150);
+    shadowCam.lookAt(snapped);
+    shadowCam.updateMatrixWorld(true);
+    shadowCam.updateProjectionMatrix();
+
+    _shadowMat.multiplyMatrices(shadowCam.projectionMatrix, shadowCam.matrixWorldInverse);
+    U.uShadowMat.value.copy(_shadowMat);
+    U.uShadowCenter.value.copy(snapped);
+    U.uShadowMap.value = shadowTarget.texture;
+    U.uShadowParams.value.set(1, shadowRadius, 1 / shadowSize, 0.0014);
+
+    const prevSky = sky.mesh.visible;
+    const prevWater = water.mesh.visible;
+    const prevGrass = props.grassMesh ? props.grassMesh.visible : false;
+    sky.mesh.visible = false;
+    water.mesh.visible = false;
+    if (props.grassMesh) props.grassMesh.visible = false;
+
+    const prevOverride = scene.overrideMaterial;
+    const prevTarget = renderer.getRenderTarget();
+    const prevClear = renderer.getClearColor(new THREE.Color());
+    const prevAlpha = renderer.getClearAlpha();
+    scene.overrideMaterial = depthMat;
+    renderer.setRenderTarget(shadowTarget);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear();
+    renderer.render(scene, shadowCam);
+    scene.overrideMaterial = prevOverride;
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(prevClear, prevAlpha);
+
+    sky.mesh.visible = prevSky;
+    water.mesh.visible = prevWater;
+    if (props.grassMesh) props.grassMesh.visible = prevGrass;
+  }
+
   let flyoverTime = 0, flyoverIdx = -1, frameSum = 0, frameCount = 0;
+  const _flyTarget = new THREE.Vector3();
   const frame = dt => {
+    U.uTime.value += dt;
     const mode = ui.getMode();
     if (liveCycle) {
       const hour = (getTimeOfDay() + dt * 0.15) % 24;
@@ -234,6 +306,10 @@ async function main() {
 
     const fc = globalThis.toolkit?.freeCam; // debug: a free camera { pos: [x, y, z], at: [x, y, z] }
     if (fc) { camera.position.set(...fc.pos); camera.lookAt(...fc.at); }
+    const shadowFocus = mode === 'title'
+      ? _flyTarget.set(LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].x, heightAt(LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].x, LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].z), LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].z)
+      : player.pos;
+    renderShadows(shadowFocus);
     sky.update(camera.position); trees.update(camera.position);
     renderer.render(scene, camera);
 
@@ -247,7 +323,7 @@ async function main() {
       }
     }
   };
-  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, spiritRock: SPIRIT_ROCK_POS, pins: LANDMARK_PINS };
+  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, water: water.stats, props: props.stats, spiritRock: SPIRIT_ROCK_POS, pins: LANDMARK_PINS };
   installDebug({ renderer, frame, player, heightAt, info, spiritRock, audio, ui, fastTravel });
   ui.setMode('title');
   console.info('toolkit: built', info);

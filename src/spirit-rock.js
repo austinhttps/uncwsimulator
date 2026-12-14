@@ -505,7 +505,8 @@ export function createSpiritRock({ heightAt, onProximityChange, onModalToggle } 
       varying vec3 vN, vWorld;
       void main() {
         vec3 texColor = texture2D(uMap, vUv).rgb;
-        gl_FragColor = vec4(fog(twoTone(texColor, normalize(vN), 1.0), vWorld), 1.0);
+        vec3 n = normalize(vN);
+        gl_FragColor = vec4(fog(twoTone(texColor, n, sampleShadow(vWorld, n)), vWorld), 1.0);
         #include <colorspace_fragment>
       }`,
   });

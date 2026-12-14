@@ -233,7 +233,7 @@ function buildingMaterial() {
             litGlow = litWin * glass * detail;
           }
         }
-        vec3 outCol = fog(twoTone(col, n, 1.0), vWorld);
+        vec3 outCol = fog(twoTone(col, n, sampleShadow(vWorld, n)), vWorld);
         outCol += vec3(1.0, 0.78, 0.45) * litGlow * uNight * 0.9;
         gl_FragColor = vec4(outCol, 1.0);
         #include <colorspace_fragment>

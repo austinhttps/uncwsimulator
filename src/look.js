@@ -117,6 +117,12 @@ const TIME_KEYS = [
   },
 ];
 
+const _fallbackShadow = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+_fallbackShadow.minFilter = THREE.NearestFilter;
+_fallbackShadow.magFilter = THREE.NearestFilter;
+_fallbackShadow.generateMipmaps = false;
+_fallbackShadow.needsUpdate = true;
+
 // Shared uniforms: every material spreads these in, so changing one value here changes the whole world.
 export const U = {
   uSunDir: { value: solarDirection(16.75) }, uSunTint: { value: v3(palette.sunTint) }, uShadeMul: { value: v3(palette.shadeMul) },
@@ -124,6 +130,11 @@ export const U = {
   uFog: { value: new THREE.Vector4(...palette.fog) }, uFogDesat: { value: palette.fogDesat },
   uSkyTop: { value: lin(palette.skyTop) }, uSkyMid: { value: lin(palette.skyMid) }, uSunColor: { value: lin(palette.sun) },
   uNight: { value: 0 },
+  uTime: { value: 0 },
+  uShadowMap: { value: _fallbackShadow },
+  uShadowMat: { value: new THREE.Matrix4() },
+  uShadowCenter: { value: new THREE.Vector3() },
+  uShadowParams: { value: new THREE.Vector4(0, 95, 1 / 2048, 0.0012) },
 };
 
 const _cA = new THREE.Color(), _cB = new THREE.Color();
@@ -179,7 +190,30 @@ setTimeOfDay(16.75);
 // There are no shadow maps in the starter; `shadow` is there so you can plug one in (0 = in cast shadow, 1 = lit).
 export const LIGHT = /* glsl */`
 uniform vec3 uSunDir, uSunTint, uShadeMul, uBounce;
+uniform sampler2D uShadowMap;
+uniform mat4 uShadowMat;
+uniform vec3 uShadowCenter;
+uniform vec4 uShadowParams;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float sampleShadow(vec3 wp, vec3 n) {
+  if (uShadowParams.x < 0.01 || uSunDir.y < 0.04) return 1.0;
+  float dist = length(wp.xz - uShadowCenter.xz);
+  float fade = 1.0 - smoothstep(uShadowParams.y * 0.72, uShadowParams.y * 0.96, dist);
+  if (fade <= 0.001) return 1.0;
+  vec4 sc = uShadowMat * vec4(wp + n * 0.14, 1.0);
+  vec3 ndc = sc.xyz / max(sc.w, 1e-5);
+  vec3 uvz = ndc * 0.5 + 0.5;
+  if (uvz.x < 0.005 || uvz.x > 0.995 || uvz.y < 0.005 || uvz.y > 0.995 || uvz.z > 1.0) return 1.0;
+  float bias = uShadowParams.w + 0.0014 * (1.0 - clamp(dot(n, uSunDir), 0.0, 1.0));
+  float t = uShadowParams.z;
+  float s = 0.0;
+  const vec4 bitShift = vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0);
+  s += step(uvz.z - bias, dot(texture2D(uShadowMap, uvz.xy + vec2(-t, -t)), bitShift));
+  s += step(uvz.z - bias, dot(texture2D(uShadowMap, uvz.xy + vec2( t, -t)), bitShift));
+  s += step(uvz.z - bias, dot(texture2D(uShadowMap, uvz.xy + vec2(-t,  t)), bitShift));
+  s += step(uvz.z - bias, dot(texture2D(uShadowMap, uvz.xy + vec2( t,  t)), bitShift));
+  return mix(1.0, s * 0.25, fade * uShadowParams.x);
+}
 vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
   float ndl = dot(n, uSunDir);
   float lit = smoothstep(-0.05, 0.12, ndl) * shadow;
@@ -238,7 +272,8 @@ export function solidMaterial() {
     fragmentShader: /* glsl */`${LIGHT}${FOG}
       varying vec3 vCol, vN, vWorld;
       void main() {
-        gl_FragColor = vec4(fog(twoTone(vCol, normalize(vN), 1.0), vWorld), 1.0);
+        vec3 n = normalize(vN);
+        gl_FragColor = vec4(fog(twoTone(vCol, n, sampleShadow(vWorld, n)), vWorld), 1.0);
         #include <colorspace_fragment>
       }`,
   });
