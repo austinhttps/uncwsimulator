@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chancellor's Walk — UNCW Campus Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap">
 <!-- three.js from a pinned CDN through an import map: plain ES modules, no build step. Vendor it locally to ship. -->
 <script type="importmap">
 { "imports": {
@@ -12,29 +15,124 @@
 } }
 </script>
 <style>
-  /* Deliberately plain. Pick your own font, colours and panel style (README: "Make it yours"). */
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe8f0; font: 13px/1.4 system-ui, sans-serif; color: #222; }
-  canvas { display: block; width: 100%; height: 100%; outline: none; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #0a2e34;
+    font: 13px/1.4 'DM Sans', system-ui, -apple-system, sans-serif;
+    color: #f5f2ea;
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    outline: none;
+  }
   /* The loading screen is plain HTML so it paints before any JavaScript runs. */
-  #loading { position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; background: #dfe8f0; transition: opacity .6s; }
-  #loading.done { opacity: 0; pointer-events: none; }
-  #loading .track { width: 240px; height: 3px; background: rgb(0 0 0 / .12); overflow: hidden; }
-  #bar { height: 100%; background: #333; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s; }
-  #status { min-height: 1.4em; text-align: center; opacity: .7; max-width: 320px; }
-  #loading.error #status { opacity: 1; }
-  .hud { position: fixed; padding: 6px 10px; background: rgb(255 255 255 / .6); border-radius: 4px; pointer-events: none; }
-  #place { top: 12px; left: 50%; transform: translateX(-50%); font-size: 15px; }
-  #place:empty { display: none; }
-  #hint { left: 12px; bottom: 12px; opacity: .8; }
-  #credit { right: 0; bottom: 0; border-radius: 4px 0 0 0; font-size: 11px; }
+  #loading {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+    background: radial-gradient(circle at 50% 35%, #11454e 0%, #0a2e34 72%);
+    color: #f5f2ea;
+    transition: opacity .6s ease;
+  }
+  #loading.done {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .loading-title {
+    font-size: clamp(22px, 4vw, 34px);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #f5f2ea;
+    line-height: 1.15;
+  }
+  .loading-sub {
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(245, 242, 234, 0.72);
+    margin-top: -6px;
+  }
+  #track {
+    width: min(260px, 72vw);
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(245, 242, 234, 0.16);
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  #bar {
+    width: 100%;
+    height: 100%;
+    background: #d4a22a;
+    border-radius: 999px;
+    transform-origin: 0 50%;
+    transform: scaleX(0);
+    transition: transform .3s ease;
+  }
+  #status {
+    min-height: 1.4em;
+    font-size: 12px;
+    font-weight: 400;
+    color: rgba(245, 242, 234, 0.72);
+    max-width: 340px;
+  }
+  #loading.error #status {
+    color: #f6b8a8;
+    opacity: 1;
+  }
+  #loading.error #bar {
+    background: #d96b52;
+  }
+  #credit {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+    padding: 5px 10px;
+    border-radius: 6px 0 0 0;
+    background: rgba(10, 46, 52, 0.72);
+    backdrop-filter: blur(6px);
+    color: rgba(245, 242, 234, 0.78);
+    font-size: 11px;
+    line-height: 1.35;
+    pointer-events: auto;
+  }
+  #credit a {
+    color: #f5f2ea;
+    text-decoration: none;
+    border-bottom: 1px solid rgba(212, 162, 42, 0.45);
+    transition: color .15s, border-color .15s;
+  }
+  #credit a:hover,
+  #credit a:focus-visible {
+    color: #d4a22a;
+    border-bottom-color: #d4a22a;
+    outline: none;
+  }
 </style>
 </head>
 <body>
 <canvas id="view" tabindex="0"></canvas>
-<div id="place" class="hud"></div>
-<div id="hint" class="hud">Click to look · WASD to walk · Shift to run · Space to jump · B to longboard</div>
-<div id="credit" class="hud">© OpenStreetMap contributors · Built with Campus Toolkit (stanfordsimulator.com)</div>
-<div id="loading"><div class="track"><div id="bar"></div></div><div id="status">Loading</div></div>
+<div id="credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a> · Open-Meteo / Copernicus DEM · Built with Campus Toolkit (<a href="https://stanfordsimulator.com/" target="_blank" rel="noopener noreferrer">stanfordsimulator.com</a>)</div>
+<div id="loading">
+  <div class="loading-title">CHANCELLOR'S WALK</div>
+  <div class="loading-sub">UNC Wilmington · Campus Simulator</div>
+  <div id="track" class="track"><div id="bar"></div></div>
+  <div id="status">Loading</div>
+</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

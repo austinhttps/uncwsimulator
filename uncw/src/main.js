@@ -12,11 +12,14 @@ import { buildTrees } from './trees.js';
 import { buildSky } from './sky.js';
 import { createPlayer } from './player.js';
 import { installDebug } from './debug.js';
-import { LANDMARKS, buildLandmarks } from './landmarks/index.js';
+import { LANDMARKS, LANDMARK_PINS, buildLandmarks } from './landmarks/index.js';
 import { toPts, inside, area } from './geom.js';
 import { createTouchControls } from './touch.js';
 import { createSpiritRock, SPIRIT_ROCK_POS } from './spirit-rock.js';
 import { createAudio } from './audio.js';
+import { createMinimap } from './minimap.js';
+import { createUI } from './ui.js';
+import { setTimeOfDay, getTimeOfDay } from './look.js';
 
 const $ = id => document.getElementById(id);
 const bar = (p, text) => { $('bar').style.transform = `scaleX(${p})`; if (text) $('status').textContent = text; };
@@ -42,12 +45,6 @@ async function main() {
   const name = new URLSearchParams(location.search).get('data') || 'uncw';
   bar(0.02, `Loading ${name}`);
   const data = await load(name);
-  const credits = data.credits || [];
-  $('credit').textContent = [
-    ...(credits.some(c => c.includes('OpenStreetMap')) ? [] : ['© OpenStreetMap contributors']),
-    ...credits,
-    ...(credits.some(c => c.includes('stanfordsimulator.com')) ? [] : ['Built with Campus Toolkit (stanfordsimulator.com)']),
-  ].join(' · ');
   const slow = setTimeout(() => bar(0.6, 'Still building: big campuses take a while'), 12000);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -69,24 +66,26 @@ async function main() {
   const sky = buildSky();
   scene.add(trees.group, sky.mesh);
 
-  const HINT_WALK = 'Click to look · WASD to walk · Shift to run · Space to jump · B to longboard';
-  const HINT_BOARD = 'Longboarding · W/A/S/D carve · Shift kick-push · Space ollie · B dismount';
   const audio = createAudio();
   const unlockAudio = () => audio.unlock();
   addEventListener('pointerdown', unlockAudio, { once: true });
   addEventListener('keydown', unlockAudio, { once: true });
 
-  let player, spiritRock;
+  let player, spiritRock, minimap, ui;
+  let liveCycle = false;
+  let qualityMode = (() => { try { return localStorage.getItem('cw_quality_v1') || 'Auto'; } catch { return 'Auto'; } })();
+  let autoScale = 1;
+
   const touch = createTouchControls({
     onJump: () => player?.jump(),
     onToggleBoard: () => player?.toggleBoard(),
     onInteract: () => spiritRock?.interact(),
-    onToggleMap: () => {},
+    onToggleMap: () => minimap?.toggleMap(),
   });
   player = createPlayer({
     camera, dom: canvas, heightAt, buildings, touch,
     onBoardChange: riding => {
-      $('hint').textContent = riding ? HINT_BOARD : HINT_WALK;
+      ui?.updateBoardState(riding);
       touch.setBoarding(riding);
     },
   });
@@ -94,51 +93,151 @@ async function main() {
   spiritRock = createSpiritRock({
     heightAt,
     onProximityChange: near => touch.setInteractVisible(near),
-    onModalToggle: open => player.setInputEnabled(!open),
+    onModalToggle: open => { if (ui?.getMode() === 'play') player.setInputEnabled(!open && !minimap?.isOpen()); },
   });
   scene.add(spiritRock.group);
-  addEventListener('keydown', e => {
-    if (e.code === 'KeyE' && !e.repeat && !spiritRock.isOpen()) spiritRock.interact();
-  });
+
   // spawn on Chancellor's Walk near (-152.9, -38.9), facing northeast toward Campus Commons (-122.6, -62.9)
   const spawnX = -152.9, spawnZ = -38.9, spawnYaw = Math.atan2(-(-122.6 - spawnX), -(-62.9 - spawnZ));
   for (let k = 0, a = 0; k < 400; k++, a += 0.7) {
     const r = k * 0.8, x = spawnX + Math.cos(a) * r, z = spawnZ + Math.sin(a) * r;
     if (!buildings.grid.at(x, z).some(b => inside(b.rings, x, z))) { player.go(x, z, spawnYaw); break; }
   }
-  touch.setVisible(true);
+  let prevX = player.pos.x, prevZ = player.pos.z;
+
+  const fastTravel = pinOrId => {
+    const pin = typeof pinOrId === 'string' ? LANDMARK_PINS.find(p => p.id === pinOrId) : pinOrId;
+    if (!pin) return null;
+    for (let k = 0, a = 0; k < 200; k++, a += 0.7) {
+      const r = k * 0.6, x = pin.spawnX + Math.cos(a) * r, z = pin.spawnZ + Math.sin(a) * r;
+      if (!buildings.grid.at(x, z).some(b => inside(b.rings, x, z))) {
+        player.go(x, z, pin.yaw);
+        prevX = player.pos.x; prevZ = player.pos.z;
+        ui?.showPlace(pin.name);
+        ui?.setMode('play');
+        return pin;
+      }
+    }
+    return null;
+  };
+
+  minimap = createMinimap({
+    data, field, pins: LANDMARK_PINS,
+    onFastTravel: fastTravel,
+    onModalToggle: open => { if (ui?.getMode() === 'play') player.setInputEnabled(!open && !spiritRock.isOpen()); },
+  });
+
+  const applyQuality = () => {
+    const w = innerWidth || 1280, h = innerHeight || 800;
+    const base = qualityMode === 'Auto' ? (touch.isTouch ? 'Medium' : 'High') : qualityMode;
+    const maxDpr = base === 'Low' ? 1 : base === 'Medium' ? 1.5 : 2;
+    const maxPx = base === 'Low' ? 1_000_000 : base === 'Medium' ? 2_300_000 : 3_700_000;
+    const scale = qualityMode === 'Auto' ? autoScale : 1;
+    let dpr = Math.min(devicePixelRatio || 1, maxDpr) * scale;
+    const px = w * h * dpr * dpr;
+    if (px > maxPx) dpr *= Math.sqrt(maxPx / px);
+    renderer.setPixelRatio(Math.max(0.5, dpr));
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+
+  ui = createUI({
+    player, audio, pins: LANDMARK_PINS,
+    onModeChange: mode => {
+      const playing = mode === 'play';
+      if (!playing && minimap.isOpen()) minimap.closeMap();
+      if (!playing && spiritRock.isOpen()) spiritRock.closePainter();
+      player.setInputEnabled(playing && !minimap.isOpen() && !spiritRock.isOpen());
+      touch.setVisible(playing);
+      minimap.setHudVisible(playing);
+      if (playing) { prevX = player.pos.x; prevZ = player.pos.z; }
+    },
+    onTimeChange: h => setTimeOfDay(h),
+    onLiveCycleChange: v => { liveCycle = !!v; },
+    onQualityChange: q => { qualityMode = q; autoScale = 1; applyQuality(); },
+    onToggleMap: () => minimap.toggleMap(),
+  });
+
+  addEventListener('keydown', e => {
+    if (e.repeat || e.defaultPrevented) return;
+    const mode = ui.getMode();
+    if (e.code === 'KeyE' && mode === 'play' && !spiritRock.isOpen() && !minimap.isOpen()) {
+      spiritRock.interact();
+    } else if (e.code === 'KeyM' && mode === 'play' && !spiritRock.isOpen()) {
+      minimap.toggleMap();
+    } else if (e.code === 'Escape') {
+      if (minimap.isOpen()) minimap.closeMap();
+      else if (mode === 'play' && !spiritRock.isOpen()) ui.setMode('settings');
+      else if (mode === 'settings') ui.setMode('play');
+    }
+  });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ui.showContextLost(); });
 
   // place names: the smallest named area under the player, at most 4 times a second
   const named = data.areas.filter(a => a.name).map(a => ({ name: a.name, rings: a.rings.map(toPts) })).map(a => ({ ...a, size: Math.abs(area(a.rings[0])) })).sort((a, b) => a.size - b.size);
-  let placeAt = 0;
+  let placeAt = 0, lastPlace = '';
   const place = t => {
     if (t - placeAt < 250) return; placeAt = t;
     const p = player.pos, b = buildings.grid.at(p.x, p.z).find(b => b.name && inside(b.rings, p.x, p.z));
-    $('place').textContent = b?.name || named.find(a => inside(a.rings, p.x, p.z))?.name || '';
+    const nm = b?.name || named.find(a => inside(a.rings, p.x, p.z))?.name || '';
+    if (nm !== lastPlace) { lastPlace = nm; ui.showPlace(nm); }
   };
 
-  const resize = () => {
-    const w = innerWidth || 1280, h = innerHeight || 800; // a hidden pane can report 0x0
-    renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
-  };
-  addEventListener('resize', resize); resize();
+  addEventListener('resize', applyQuality); applyQuality();
 
-  let prevX = player.pos.x, prevZ = player.pos.z;
+  let flyoverTime = 0, flyoverIdx = -1, frameSum = 0, frameCount = 0;
   const frame = dt => {
-    player.update(dt);
-    const dx = player.pos.x - prevX, dz = player.pos.z - prevZ;
-    prevX = player.pos.x; prevZ = player.pos.z;
-    const speed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
-    spiritRock.update(player.pos);
-    audio.update({ dt, speed, phase: player.state.phase, ground: player.state.ground, riding: player.riding });
+    const mode = ui.getMode();
+    if (liveCycle) {
+      const hour = (getTimeOfDay() + dt * 0.15) % 24;
+      setTimeOfDay(hour);
+      ui.syncTimeSlider?.(hour);
+    }
+
+    if (mode === 'play') {
+      player.update(dt);
+      const dx = player.pos.x - prevX, dz = player.pos.z - prevZ;
+      prevX = player.pos.x; prevZ = player.pos.z;
+      const speed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
+      spiritRock.update(player.pos);
+      audio.update({ dt, speed, phase: player.state.phase, ground: player.state.ground, riding: player.riding });
+      minimap.update(player.pos, player.state.camYaw);
+      place(performance.now());
+    } else if (mode === 'customize') {
+      player.rig.visible = true;
+      const p = player.pos, ry = player.rig.rotation.y;
+      camera.position.set(p.x + Math.sin(ry) * 2.7, p.y + 1.35, p.z + Math.cos(ry) * 2.7);
+      camera.lookAt(p.x, p.y + 1.1, p.z);
+    } else if (mode === 'title') {
+      flyoverTime += dt;
+      const idx = Math.floor(flyoverTime / 9) % LANDMARK_PINS.length;
+      const pin = LANDMARK_PINS[idx];
+      if (idx !== flyoverIdx) { flyoverIdx = idx; ui.setFlyoverLabel(pin.name); }
+      const ang = flyoverTime * 0.22;
+      const r = 52;
+      camera.position.set(pin.x + Math.cos(ang) * r, heightAt(pin.x, pin.z) + 24, pin.z + Math.sin(ang) * r);
+      camera.lookAt(pin.x, heightAt(pin.x, pin.z) + 5, pin.z);
+    }
+
     const fc = window.toolkit?.freeCam; // debug: a free camera { pos: [x, y, z], at: [x, y, z] }
     if (fc) { camera.position.set(...fc.pos); camera.lookAt(...fc.at); }
     sky.update(camera.position); trees.update(camera.position);
-    place(performance.now());
     renderer.render(scene, camera);
+
+    if (qualityMode === 'Auto') {
+      frameSum += dt; frameCount++;
+      if (frameSum >= 1.5) {
+        const avgMs = (frameSum / frameCount) * 1000;
+        if (avgMs > 21 && autoScale > 0.55) { autoScale = Math.max(0.55, autoScale * 0.88); applyQuality(); }
+        else if (avgMs < 15 && autoScale < 1) { autoScale = Math.min(1, autoScale * 1.08); applyQuality(); }
+        frameSum = 0; frameCount = 0;
+      }
+    }
   };
-  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, spiritRock: SPIRIT_ROCK_POS };
-  installDebug({ renderer, frame, player, heightAt, info, spiritRock, audio });
+  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, spiritRock: SPIRIT_ROCK_POS, pins: LANDMARK_PINS };
+  installDebug({ renderer, frame, player, heightAt, info, spiritRock, audio, ui, fastTravel });
+  ui.setMode('title');
   console.info('toolkit: built', info);
 
   let last = performance.now();

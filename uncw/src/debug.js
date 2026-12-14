@@ -12,7 +12,7 @@
 // cannot snapshot or measure.
 import { setTimeOfDay, getTimeOfDay, TIME_PRESETS } from './look.js';
 
-export function installDebug({ renderer, frame, player, heightAt, info, spiritRock = null, audio = null }) {
+export function installDebug({ renderer, frame, player, heightAt, info, spiritRock = null, audio = null, ui = null, fastTravel = null }) {
   const step = (n = 1) => { for (let i = 0; i < n; i++) frame(1 / 30); };
   window.toolkit = {
     info, renderer, player, heightAt, step, freeCam: null,
@@ -25,6 +25,8 @@ export function installDebug({ renderer, frame, player, heightAt, info, spiritRo
     spiritRockPos: spiritRock?.pos ?? null,
     paintRock: (color, text) => spiritRock?.paintRock(color, text),
     audio,
+    setMode: m => ui?.setMode(m),
+    fastTravel: id => fastTravel?.(id),
     async snap(name = 'snap', frames = 30) {
       step(frames);
       const blob = await new Promise(r => renderer.domElement.toBlob(r, 'image/png')); // copies the frame just drawn
