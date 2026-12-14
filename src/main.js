@@ -147,7 +147,8 @@ async function main() {
   });
   stampBook = createStampBook({ pins: LANDMARK_PINS, onFastTravel: fastTravel });
 
-  const applyQuality = () => {
+  let lastW = 0, lastH = 0, lastDpr = 0;
+  const applyQuality = (force = false) => {
     const w = innerWidth || 1280, h = innerHeight || 800;
     const base = qualityMode === 'Auto' ? (touch.isTouch ? 'Medium' : 'High') : qualityMode;
     const maxDpr = base === 'Low' ? 1 : base === 'Medium' ? 1.5 : 2;
@@ -156,7 +157,10 @@ async function main() {
     let dpr = Math.min(devicePixelRatio || 1, maxDpr) * scale;
     const px = w * h * dpr * dpr;
     if (px > maxPx) dpr *= Math.sqrt(maxPx / px);
-    renderer.setPixelRatio(Math.max(0.5, dpr));
+    dpr = Math.max(0.5, dpr);
+    if (!force && w === lastW && h === lastH && Math.abs(dpr - lastDpr) <= 0.02) return;
+    lastW = w; lastH = h; lastDpr = dpr;
+    renderer.setPixelRatio(dpr);
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -176,7 +180,7 @@ async function main() {
     },
     onTimeChange: h => setTimeOfDay(h),
     onLiveCycleChange: v => { liveCycle = !!v; },
-    onQualityChange: q => { qualityMode = q; autoScale = 1; applyQuality(); },
+    onQualityChange: q => { qualityMode = q; autoScale = 1; applyQuality(true); },
     onToggleMap: () => minimap.toggleMap(),
   });
 
@@ -273,7 +277,7 @@ async function main() {
     if (props.grassMesh) props.grassMesh.visible = prevGrass;
   }
 
-  let flyoverTime = 0, flyoverIdx = -1, frameSum = 0, frameCount = 0;
+  let flyoverTime = 0, flyoverIdx = -1, frameSum = 0, frameCount = 0, fastWindows = 0;
   const _flyTarget = new THREE.Vector3();
   const frame = dt => {
     U.uTime.value += dt;
@@ -312,6 +316,28 @@ async function main() {
       camera.lookAt(pin.x, heightAt(pin.x, pin.z) + 5, pin.z);
     }
 
+    // Adjust Auto resolution BEFORE rendering so a canvas resize never clears a just-drawn frame
+    if (qualityMode === 'Auto' && dt > 0 && dt < 0.08) {
+      frameSum += dt; frameCount++;
+      if (frameSum >= 3.0) {
+        const avgMs = (frameSum / frameCount) * 1000;
+        if (avgMs > 26 && autoScale > 0.55) {
+          fastWindows = 0;
+          autoScale = Math.max(0.55, autoScale * 0.88);
+          applyQuality();
+        } else if (avgMs < 13 && autoScale < 1) {
+          if (++fastWindows >= 2) {
+            fastWindows = 0;
+            autoScale = Math.min(1, autoScale * 1.08);
+            applyQuality();
+          }
+        } else {
+          fastWindows = 0;
+        }
+        frameSum = 0; frameCount = 0;
+      }
+    }
+
     const fc = globalThis.toolkit?.freeCam; // debug: a free camera { pos: [x, y, z], at: [x, y, z] }
     if (fc) { camera.position.set(...fc.pos); camera.lookAt(...fc.at); }
     const shadowFocus = mode === 'title'
@@ -320,16 +346,6 @@ async function main() {
     renderShadows(shadowFocus);
     sky.update(camera.position); trees.update(camera.position);
     renderer.render(scene, camera);
-
-    if (qualityMode === 'Auto') {
-      frameSum += dt; frameCount++;
-      if (frameSum >= 1.5) {
-        const avgMs = (frameSum / frameCount) * 1000;
-        if (avgMs > 21 && autoScale > 0.55) { autoScale = Math.max(0.55, autoScale * 0.88); applyQuality(); }
-        else if (avgMs < 15 && autoScale < 1) { autoScale = Math.min(1, autoScale * 1.08); applyQuality(); }
-        frameSum = 0; frameCount = 0;
-      }
-    }
   };
   const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, water: water.stats, props: props.stats, wildlife: wildlife.stats, spiritRock: SPIRIT_ROCK_POS, pins: LANDMARK_PINS };
   installDebug({ renderer, frame, player, heightAt, info, spiritRock, audio, ui, fastTravel });
