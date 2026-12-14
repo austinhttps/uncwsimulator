@@ -1,12 +1,12 @@
 // trees.js: instanced trees.
 //
-// Two low-poly prototypes (a round broadleaf and a conifer), each one merged geometry. Trees are grouped into 250 m
-// cells with one InstancedMesh per prototype per cell, so whole cells frustum-cull and far cells switch off. Each
-// tree gets its own scale, rotation, hue and value (instanceColor), so a grove never looks stamped.
+// Two low-poly coastal Carolina prototypes (Live Oak and Longleaf Pine), each one merged geometry. Trees are grouped
+// into 250 m cells with one InstancedMesh per prototype per cell, so whole cells frustum-cull and far cells switch off.
+// Each tree gets its own scale, rotation, hue and value (instanceColor), so a grove never looks stamped.
 //
 // Where they come from: OSM natural=tree points first. Woods are filled with clustered scatter (a jittered grid
-// thinned by low-frequency noise, so you get groves and clearings, never an even grid); parks get a sparser scatter.
-// Nothing lands on paths, roads, water, pitches, paving or inside buildings.
+// thinned by low-frequency noise, so you get groves and clearings, never an even grid); parks and lawns get a sparser
+// scatter. Nothing lands on paths, roads, water, pitches, paving or inside buildings.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette, solidMaterial } from './look.js';
@@ -19,13 +19,22 @@ function part(geo, color, tint, smoothFrom = null) {
   if (geo.index) geo = geo.toNonIndexed();
   const n = geo.attributes.position.count, c = new Float32Array(n * 3), t = new Float32Array(n).fill(tint), p = geo.attributes.position;
   const lo = new THREE.Box3().setFromBufferAttribute(p);
+  const v = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
-    const k = tint ? 0.78 + 0.3 * (p.getY(i) - lo.min.y) / (lo.max.y - lo.min.y || 1) : 1; // crowns darken toward the bottom
+    const yFrac = (p.getY(i) - lo.min.y) / (lo.max.y - lo.min.y || 1);
+    let k = tint ? 0.72 + 0.28 * yFrac : 1; // crowns darken toward the bottom
+    if (tint && smoothFrom) {
+      v.set(p.getX(i), p.getY(i), p.getZ(i)).sub(smoothFrom);
+      k *= 0.84 + 0.20 * Math.min(1, v.length() / 3.8); // darker interior, brighter outer crown
+    }
     c.set([color.r * k, color.g * k, color.b * k], i * 3);
   }
   if (smoothFrom) { // soft round shading: normals point out from the crown centre
     const nrm = geo.attributes.normal;
-    for (let i = 0; i < n; i++) { const v = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)).sub(smoothFrom).normalize(); nrm.setXYZ(i, v.x, v.y, v.z); }
+    for (let i = 0; i < n; i++) {
+      v.set(p.getX(i), p.getY(i), p.getZ(i)).sub(smoothFrom).normalize();
+      nrm.setXYZ(i, v.x, v.y, v.z);
+    }
   }
   geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
   geo.setAttribute('aTint', new THREE.BufferAttribute(t, 1));
@@ -35,12 +44,46 @@ function part(geo, color, tint, smoothFrom = null) {
 
 function prototypes() {
   const trunk = new THREE.Color(palette.trunk), white = new THREE.Color(1, 1, 1);
-  const stem = h => part(new THREE.CylinderGeometry(0.14, 0.22, h, 6).translate(0, h / 2, 0), trunk, 0);
-  const blob = (r, x, y, z) => part(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.85, 1).translate(x, y, z), white, 1, new THREE.Vector3(0, 4.0, 0));
-  const broad = mergeGeometries([stem(3.2), blob(2.5, 0, 4.4, 0), blob(1.7, 1.3, 3.6, 0.6), blob(1.6, -1.1, 3.8, -0.7)]);
-  const cone = (r, h, y) => part(new THREE.ConeGeometry(r, h, 7).translate(0, y, 0), white, 1);
-  const conifer = mergeGeometries([stem(2), cone(2.2, 3.6, 3.2), cone(1.7, 3.0, 5.0), cone(1.1, 2.4, 6.7)]);
-  return [broad, conifer];
+
+  // 1. Live Oak: sturdy flared trunk + 3 angled lower-branching limbs + wide spreading multi-cluster canopy
+  const oakTrunk = part(new THREE.CylinderGeometry(0.24, 0.44, 2.3, 7).translate(0, 1.15, 0), trunk, 0);
+  const limb = (len, tilt, yaw, y) => {
+    const g = new THREE.CylinderGeometry(0.10, 0.18, len, 5).translate(0, len / 2, 0);
+    g.rotateZ(tilt);
+    g.rotateY(yaw);
+    g.translate(0, y, 0);
+    return part(g, trunk, 0);
+  };
+  const oakCenter = new THREE.Vector3(0, 3.5, 0);
+  const oakBlob = (r, sx, sy, sz, x, y, z) => part(
+    new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz).translate(x, y, z),
+    white, 1, oakCenter,
+  );
+  const liveOak = mergeGeometries([
+    oakTrunk,
+    limb(2.4, -1.0, 0.3, 1.85),
+    limb(2.2, -1.05, 2.4, 1.9),
+    limb(2.1, -0.95, 4.4, 1.8),
+    oakBlob(2.55, 1.15, 0.68, 1.15, 0, 4.15, 0),
+    oakBlob(1.95, 1.10, 0.65, 1.05, 2.1, 3.4, 0.7),
+    oakBlob(1.85, 1.10, 0.65, 1.05, -1.8, 3.5, 1.3),
+    oakBlob(1.90, 1.10, 0.65, 1.05, -0.8, 3.3, -2.0),
+    oakBlob(1.65, 1.05, 0.68, 1.05, 1.4, 3.7, -1.6),
+  ]);
+
+  // 2. Longleaf Pine: tall bare slender trunk (~5.5 m) + high layered flat-ish tufted tiers near the top
+  const pineTrunk = part(new THREE.CylinderGeometry(0.10, 0.21, 7.2, 6).translate(0, 3.6, 0), trunk, 0);
+  const tuft = (r, h, x, y, z, segs = 7) => part(new THREE.ConeGeometry(r, h, segs).translate(x, y, z), white, 1);
+  const longleafPine = mergeGeometries([
+    pineTrunk,
+    tuft(2.35, 1.45, 0, 5.85, 0),
+    tuft(1.95, 1.35, 0.25, 6.80, -0.15),
+    tuft(1.40, 1.25, -0.15, 7.65, 0.20),
+    tuft(1.05, 0.95, 1.25, 5.95, 0.70, 6),
+    tuft(1.00, 0.95, -1.15, 5.90, -0.80, 6),
+  ]);
+
+  return [liveOak, longleafPine];
 }
 
 export function buildTrees(data, heightAt, buildings, ground) {
@@ -62,8 +105,8 @@ export function buildTrees(data, heightAt, buildings, ground) {
     }
   };
   for (const a of data.areas) {
-    if (a.k === 'wood') scatter(a.rings.map(toPts), 6, -0.35, 0.35);
-    else if (a.k === 'park' || (a.k === 'grass' && data.trees.length === 0)) scatter(a.rings.map(toPts), 13, 0.25, 0.1);
+    if (a.k === 'wood') scatter(a.rings.map(toPts), 5, -0.5, 0.40);
+    else if (a.k === 'park' || (a.k === 'grass' && data.trees.length === 0)) scatter(a.rings.map(toPts), 11, 0.15, 0.18);
   }
 
   // one InstancedMesh per prototype per cell

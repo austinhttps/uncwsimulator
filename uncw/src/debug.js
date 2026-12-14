@@ -10,12 +10,16 @@
 //   toolkit.info                          what was built: counts, triangles, draw calls, landmarks
 // Keep these out of the shipped build if you like, but keep them while you build: you cannot judge what you
 // cannot snapshot or measure.
+import { setTimeOfDay, getTimeOfDay, TIME_PRESETS } from './look.js';
+
 export function installDebug({ renderer, frame, player, heightAt, info }) {
   const step = (n = 1) => { for (let i = 0; i < n; i++) frame(1 / 30); };
   window.toolkit = {
     info, renderer, player, heightAt, step, freeCam: null,
     go: (x, z) => { player.go(x, z); step(2); return [x, +heightAt(x, z).toFixed(2), z]; },
     look: (yaw, pitch) => { player.look(yaw, pitch); step(2); },
+    setTime: h => { setTimeOfDay(h); step(2); return getTimeOfDay(); },
+    timePresets: TIME_PRESETS,
     async snap(name = 'snap', frames = 30) {
       step(frames);
       const blob = await new Promise(r => renderer.domElement.toBlob(r, 'image/png')); // copies the frame just drawn

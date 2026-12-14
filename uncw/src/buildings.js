@@ -118,8 +118,10 @@ function pitchedRoof(B, box, shape, eave, rise, wallCol, roofCol, base) {
 export function buildBuildings(data, heightAt, skip = new Set()) {
   const chunks = new Map(), grid = new Grid(16), records = [];
   let extruded = 0;
-  const wallBase = new THREE.Color(palette.wall), hsl = {};
-  wallBase.getHSL(hsl);
+  const hslOf = hex => { const h = {}; new THREE.Color(hex).getHSL(h); return h; };
+  const wallHSL = hslOf(palette.wall);
+  const brickLightHSL = hslOf(palette.wallBrickLight ?? palette.wall);
+  const altHSL = hslOf(palette.wallAlt ?? palette.wall);
   for (const b of data.buildings) {
     const rings = b.rings.map(toPts), outer = rings[0];
     // level pad: median ground along the outline (sampled every ~4 m)
@@ -140,10 +142,20 @@ export function buildBuildings(data, heightAt, skip = new Set()) {
 
     const key = `${Math.floor((x0 + x1) / 2 / CHUNK)},${Math.floor((z0 + z1) / 2 / CHUNK)}`;
     if (!chunks.has(key)) chunks.set(key, new Batch());
-    const B = chunks.get(key), j = hash(b.id);
-    const wall = new THREE.Color().setHSL(hsl.h, hsl.s, hsl.l + (j - 0.5) * 2 * palette.wallJitter).toArray();
+    const B = chunks.get(key), j = hash(b.id), tone = hash(b.id + 'm');
+    const small = SMALL.has(b.kind);
+    const baseHSL = small
+      ? (tone < 0.35 ? altHSL : tone < 0.60 ? brickLightHSL : wallHSL)
+      : (b.kind === 'university' || b.kind === 'college' || b.kind === 'school')
+        ? (tone < 0.10 ? altHSL : tone < 0.35 ? brickLightHSL : wallHSL)
+        : (tone < 0.15 ? altHSL : tone < 0.40 ? brickLightHSL : wallHSL);
+    const wall = new THREE.Color().setHSL(
+      baseHSL.h,
+      baseHSL.s,
+      THREE.MathUtils.clamp(baseHSL.l + (j - 0.5) * 2 * palette.wallJitter, 0.05, 0.95)
+    ).toArray();
     // facade grammar: floor height from levels, window size and rhythm varied per building
-    const small = SMALL.has(b.kind), fh = b.lv ? Math.min(5, Math.max(2.8, (b.h - 1.5) / b.lv)) : small ? 2.9 : 3.6;
+    const fh = b.lv ? Math.min(5, Math.max(2.8, (b.h - 1.5) / b.lv)) : small ? 2.9 : 3.6;
     const ww = small ? 1.0 : 1.2 + hash(b.id + 'w') * 0.8, style = [fh, ww, ww + (small ? 1.8 : 1.1 + hash(b.id + 'b') * 1.4), 0];
 
     const box = b.roof ? obb(outer) : null;
@@ -188,10 +200,17 @@ function buildingMaterial() {
       }`,
     fragmentShader: /* glsl */`${LIGHT}${FOG}
       uniform vec3 uTrim, uBase, uGlass, uSkyMid;
+      uniform float uNight;
       varying vec3 vWorld, vN, vCol; varying vec4 vFac, vStyle;
+      float winHash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
       void main() {
         vec3 n = normalize(vN), col = vCol;
         float u = vFac.x, v = vFac.y, top = vFac.z, kind = vFac.w;
+        float litGlow = 0.0;
         if (kind > 0.5) {
           float fw = max(fwidth(u), fwidth(v)) + 1e-4;
           float detail = 1.0 - smoothstep(0.12, 0.5, fw);                 // fade fine lines out with distance
@@ -209,9 +228,14 @@ function buildingMaterial() {
             vec3 near = mix(mix(col, uTrim, frame), g, glass);
             vec3 far = mix(col, uGlass, on * ww * wh / (bay * fh) * 0.8);  // the average a distant facade reads as
             col = mix(far, near, detail);
+            float bayIdx = floor(u / bay);
+            float litWin = step(0.55, winHash(vec2(bayIdx + dot(n.xz, vec2(7.3, 19.1)), fl + vCol.r * 17.0)));
+            litGlow = litWin * glass * detail;
           }
         }
-        gl_FragColor = vec4(fog(twoTone(col, n, 1.0), vWorld), 1.0);
+        vec3 outCol = fog(twoTone(col, n, 1.0), vWorld);
+        outCol += vec3(1.0, 0.78, 0.45) * litGlow * uNight * 0.9;
+        gl_FragColor = vec4(outCol, 1.0);
         #include <colorspace_fragment>
       }`,
   });
