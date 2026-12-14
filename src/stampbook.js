@@ -114,8 +114,10 @@ export function createStampBook({ pins, onFastTravel }) {
 
   document.body.append(pill, toast, drawer);
 
+  const MINI_ICON = `<svg width="16" height="16" viewBox="0 0 64 64" aria-hidden="true" style="flex:none"><circle cx="32" cy="32" r="30" fill="#006666" stroke="#d4a22a" stroke-width="4"/><path d="M13 24c10-7 28-7 38 0-8 1-14 4-19 8-5-4-11-7-19-8z" fill="#d4a22a"/><text x="32" y="47" text-anchor="middle" font-family="'DM Sans',system-ui,sans-serif" font-weight="800" font-size="14.5" fill="#f5f2ea">UNCW</text></svg>`;
+
   function render() {
-    pill.innerHTML = `Stamps <span>${visited.size}/${pins.length}</span>`;
+    pill.innerHTML = `${MINI_ICON} Stamps <span>${visited.size}/${pins.length}</span>`;
     drawer.innerHTML = `<div class="cw-stamp-head"><span>Seahawk Stamp Book</span><span>${visited.size}/${pins.length}</span></div>`;
     for (const pin of pins) {
       const has = visited.has(pin.id);

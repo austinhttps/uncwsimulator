@@ -617,7 +617,11 @@ export function createUI({
   // ---- 1. Title Overlay ----
   const titleOverlay = el('div', 'cw-title-overlay');
   const titleCard = el('div', 'cw-title-card cw-glass');
+  const titleLogo = document.createElement('div');
+  titleLogo.style.cssText = 'display:flex;justify-content:center;margin-bottom:10px;';
+  titleLogo.innerHTML = `<svg width="46" height="46" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#006666" stroke="#d4a22a" stroke-width="3.5"/><path d="M13 24c10-7 28-7 38 0-8 1-14 4-19 8-5-4-11-7-19-8z" fill="#d4a22a"/><text x="32" y="47" text-anchor="middle" font-family="'DM Sans',system-ui,sans-serif" font-weight="800" font-size="14.5" letter-spacing="1" fill="#f5f2ea">UNCW</text></svg>`;
   titleCard.append(
+    titleLogo,
     el('div', 'cw-title-eyebrow', 'UNC Wilmington'),
     el('h1', 'cw-title-heading', "CHANCELLOR'S WALK"),
     el('p', 'cw-title-sub', 'An Unofficial 3D Campus Simulator of UNC Wilmington'),
