@@ -968,9 +968,10 @@ export function createUI({
     flyoverCaption.classList.remove('cw-hidden');
   }
 
-  function updateBoardState(riding) {
+  function updateBoardState(riding, speedMps = 0) {
     const isRiding = Boolean(riding);
-    boardBadge.textContent = isRiding ? 'Longboard' : 'On Foot';
+    const mph = Math.round(speedMps * 2.237);
+    boardBadge.textContent = isRiding ? (mph > 0 ? `Longboard · ${mph} mph` : 'Longboard') : 'On Foot';
     boardBadge.classList.toggle('riding', isRiding);
   }
 

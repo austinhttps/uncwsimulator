@@ -22,6 +22,8 @@ import { createUI } from './ui.js';
 import { setTimeOfDay, getTimeOfDay, U } from './look.js';
 import { buildWater } from './water.js';
 import { buildProps } from './props.js';
+import { createStampBook } from './stampbook.js';
+import { buildWildlife } from './wildlife.js';
 
 const $ = id => document.getElementById(id);
 const bar = (p, text) => { $('bar').style.transform = `scaleX(${p})`; if (text) $('status').textContent = text; };
@@ -79,15 +81,16 @@ async function main() {
   const trees = buildTrees(data, heightAt, buildings, ground);
   const water = buildWater(data, heightAt);
   const props = buildProps(data, heightAt, buildings, ground);
+  const wildlife = buildWildlife(heightAt);
   const sky = buildSky();
-  scene.add(trees.group, water.mesh, props.group, sky.mesh);
+  scene.add(trees.group, water.mesh, props.group, wildlife.group, sky.mesh);
 
   const audio = createAudio();
   const unlockAudio = () => audio.unlock();
   addEventListener('pointerdown', unlockAudio, { once: true });
   addEventListener('keydown', unlockAudio, { once: true });
 
-  let player, spiritRock, minimap, ui;
+  let player, spiritRock, minimap, ui, stampBook;
   let liveCycle = false;
   let qualityMode = (() => { try { return localStorage.getItem('cw_quality_v1') || 'Auto'; } catch { return 'Auto'; } })();
   let autoScale = 1;
@@ -142,6 +145,7 @@ async function main() {
     onFastTravel: fastTravel,
     onModalToggle: open => { if (ui?.getMode() === 'play') player.setInputEnabled(!open && !spiritRock.isOpen()); },
   });
+  stampBook = createStampBook({ pins: LANDMARK_PINS, onFastTravel: fastTravel });
 
   const applyQuality = () => {
     const w = innerWidth || 1280, h = innerHeight || 800;
@@ -167,6 +171,7 @@ async function main() {
       player.setInputEnabled(playing && !minimap.isOpen() && !spiritRock.isOpen());
       touch.setVisible(playing);
       minimap.setHudVisible(playing);
+      stampBook.setHudVisible(playing);
       if (playing) { prevX = player.pos.x; prevZ = player.pos.z; }
     },
     onTimeChange: h => setTimeOfDay(h),
@@ -272,6 +277,7 @@ async function main() {
   const _flyTarget = new THREE.Vector3();
   const frame = dt => {
     U.uTime.value += dt;
+    wildlife.update(dt);
     const mode = ui.getMode();
     if (liveCycle) {
       const hour = (getTimeOfDay() + dt * 0.15) % 24;
@@ -284,7 +290,9 @@ async function main() {
       const dx = player.pos.x - prevX, dz = player.pos.z - prevZ;
       prevX = player.pos.x; prevZ = player.pos.z;
       const speed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
+      if (player.riding) ui.updateBoardState(true, speed);
       spiritRock.update(player.pos);
+      stampBook.update(player.pos);
       audio.update({ dt, speed, phase: player.state.phase, ground: player.state.ground, riding: player.riding });
       minimap.update(player.pos, player.state.camYaw);
       place(performance.now());
@@ -323,7 +331,7 @@ async function main() {
       }
     }
   };
-  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, water: water.stats, props: props.stats, spiritRock: SPIRIT_ROCK_POS, pins: LANDMARK_PINS };
+  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, water: water.stats, props: props.stats, wildlife: wildlife.stats, spiritRock: SPIRIT_ROCK_POS, pins: LANDMARK_PINS };
   installDebug({ renderer, frame, player, heightAt, info, spiritRock, audio, ui, fastTravel });
   ui.setMode('title');
   console.info('toolkit: built', info);

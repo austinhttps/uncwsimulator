@@ -17,6 +17,13 @@ const EXPECTED_LANDMARKS = [
   'w309002601',
   'w309002322',
   'w965900458',
+  'seahawk-statue',
+  'w309003590',
+  'w309001931',
+  'w309001932',
+  'w309003983',
+  'r4127093',
+  'brooks-field',
 ];
 
 const MIME_TYPES = {
