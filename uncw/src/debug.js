@@ -20,6 +20,8 @@ export function installDebug({ renderer, frame, player, heightAt, info }) {
     look: (yaw, pitch) => { player.look(yaw, pitch); step(2); },
     setTime: h => { setTimeOfDay(h); step(2); return getTimeOfDay(); },
     timePresets: TIME_PRESETS,
+    toggleBoard: () => player.toggleBoard(),
+    setAppearance: cfg => player.character.applyAppearance(cfg),
     async snap(name = 'snap', frames = 30) {
       step(frames);
       const blob = await new Promise(r => renderer.domElement.toBlob(r, 'image/png')); // copies the frame just drawn

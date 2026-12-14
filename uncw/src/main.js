@@ -14,6 +14,7 @@ import { createPlayer } from './player.js';
 import { installDebug } from './debug.js';
 import { LANDMARKS, buildLandmarks } from './landmarks/index.js';
 import { toPts, inside, area } from './geom.js';
+import { createTouchControls } from './touch.js';
 
 const $ = id => document.getElementById(id);
 const bar = (p, text) => { $('bar').style.transform = `scaleX(${p})`; if (text) $('status').textContent = text; };
@@ -66,13 +67,30 @@ async function main() {
   const sky = buildSky();
   scene.add(trees.group, sky.mesh);
 
-  const player = createPlayer({ camera, dom: canvas, heightAt, buildings });
+  const HINT_WALK = 'Click to look · WASD to walk · Shift to run · Space to jump · B to longboard';
+  const HINT_BOARD = 'Longboarding · W/A/S/D carve · Shift kick-push · Space ollie · B dismount';
+  let player;
+  const touch = createTouchControls({
+    onJump: () => player?.jump(),
+    onToggleBoard: () => player?.toggleBoard(),
+    onInteract: () => {},
+    onToggleMap: () => {},
+  });
+  player = createPlayer({
+    camera, dom: canvas, heightAt, buildings, touch,
+    onBoardChange: riding => {
+      $('hint').textContent = riding ? HINT_BOARD : HINT_WALK;
+      touch.setBoarding(riding);
+    },
+  });
   scene.add(player.rig);
-  // spawn at the origin, or the nearest point outside every building (spiral search)
+  // spawn on Chancellor's Walk near (-152.9, -38.9), facing northeast toward Campus Commons (-122.6, -62.9)
+  const spawnX = -152.9, spawnZ = -38.9, spawnYaw = Math.atan2(-(-122.6 - spawnX), -(-62.9 - spawnZ));
   for (let k = 0, a = 0; k < 400; k++, a += 0.7) {
-    const r = k * 0.8, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (!buildings.grid.at(x, z).some(b => inside(b.rings, x, z))) { player.go(x, z); break; }
+    const r = k * 0.8, x = spawnX + Math.cos(a) * r, z = spawnZ + Math.sin(a) * r;
+    if (!buildings.grid.at(x, z).some(b => inside(b.rings, x, z))) { player.go(x, z, spawnYaw); break; }
   }
+  touch.setVisible(true);
 
   // place names: the smallest named area under the player, at most 4 times a second
   const named = data.areas.filter(a => a.name).map(a => ({ name: a.name, rings: a.rings.map(toPts) })).map(a => ({ ...a, size: Math.abs(area(a.rings[0])) })).sort((a, b) => a.size - b.size);
