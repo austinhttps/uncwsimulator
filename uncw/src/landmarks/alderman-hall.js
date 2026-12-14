@@ -332,6 +332,7 @@ export default function build({ THREE, building, palette, paint, mergeGeometries
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.computeVertexNormals();
     add(g, col);
   }
 

@@ -265,13 +265,19 @@ function buildBoulderGeometry() {
 
 function buildApronGeometry() {
   const parts = [];
+  const prep = (raw, hex) => {
+    const g = raw.index ? raw.toNonIndexed() : raw;
+    if (raw.index) raw.dispose();
+    g.deleteAttribute('uv');
+    g.computeVertexNormals();
+    paint(g, hex);
+    parts.push(g);
+  };
 
   // Low dark mulch bed
   const mulch = new THREE.CylinderGeometry(1.32, 1.46, 0.08, 16);
-  mulch.deleteAttribute('uv');
   mulch.translate(0, 0.04, 0);
-  paint(mulch, '#3a2f28');
-  parts.push(mulch);
+  prep(mulch, '#3a2f28');
 
   // Faceted stone edging ring
   const stoneCount = 14;
@@ -280,12 +286,10 @@ function buildApronGeometry() {
     const angle = (i / stoneCount) * Math.PI * 2;
     const radius = 1.38 + (rand() - 0.5) * 0.06;
     const stone = new THREE.DodecahedronGeometry(0.18 + rand() * 0.05, 0);
-    stone.deleteAttribute('uv');
     stone.scale(1.15, 0.48, 0.9);
     stone.rotateY(angle + (rand() - 0.5) * 0.4);
     stone.translate(Math.cos(angle) * radius, 0.06, Math.sin(angle) * radius);
-    paint(stone, i % 2 === 0 ? '#5b5a55' : '#4d4c48');
-    parts.push(stone);
+    prep(stone, i % 2 === 0 ? '#5b5a55' : '#4d4c48');
   }
 
   const merged = mergeGeometries(parts, false);

@@ -86,6 +86,7 @@ export default function build({ THREE, building, palette, paint, mergeGeometries
     quad([x0, yEave, z1], [x0, yEave, z0], [x1, yEave, z0], [x1, yEave, z1]);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
     add(g, col);
   };
 

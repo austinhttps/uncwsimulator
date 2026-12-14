@@ -26,9 +26,7 @@ const bar = (p, text) => { $('bar').style.transform = `scaleX(${p})`; if (text) 
 const tick = () => new Promise(r => setTimeout(r, 0)); // let the bar paint between build stages
 const fail = msg => { $('status').textContent = msg; $('loading').classList.add('error'); throw new Error(msg); };
 
-async function load(name) { // streamed, so the bar moves while the file downloads
-  const res = await fetch(`data/${encodeURIComponent(name)}.json`).catch(() => null);
-  if (!res || !res.ok) fail(`Could not load data/${name}.json. Run tools/fetch_campus.py first (see README).`);
+async function streamParts(res) {
   const total = +res.headers.get('Content-Length') || 0, reader = res.body.getReader(), parts = [];
   for (let got = 0; ;) {
     const { done, value } = await reader.read();
@@ -36,7 +34,21 @@ async function load(name) { // streamed, so the bar moves while the file downloa
     parts.push(value); got += value.length;
     if (total) bar(0.4 * got / total);
   }
-  return JSON.parse(await new Blob(parts).text());
+  return new Blob(parts);
+}
+
+async function load(name) { // streamed, so the bar moves while the file downloads
+  const base = `data/${encodeURIComponent(name)}`;
+  if (typeof DecompressionStream === 'function') {
+    const gz = await fetch(`${base}.json.gz`).catch(() => null);
+    if (gz && gz.ok) {
+      const blob = await streamParts(gz);
+      return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).json();
+    }
+  }
+  const res = await fetch(`${base}.json`).catch(() => null);
+  if (!res || !res.ok) fail(`Could not load ${base}.json. Run tools/fetch_campus.py first (see README).`);
+  return JSON.parse(await (await streamParts(res)).text());
 }
 
 async function main() {
@@ -210,8 +222,8 @@ async function main() {
       camera.position.set(p.x + Math.sin(ry) * 2.7, p.y + 1.35, p.z + Math.cos(ry) * 2.7);
       camera.lookAt(p.x, p.y + 1.1, p.z);
     } else if (mode === 'title') {
-      flyoverTime += dt;
-      const idx = Math.floor(flyoverTime / 9) % LANDMARK_PINS.length;
+      flyoverTime = Math.max(0, flyoverTime + Math.max(0, dt));
+      const idx = Math.max(0, Math.floor(flyoverTime / 9)) % LANDMARK_PINS.length;
       const pin = LANDMARK_PINS[idx];
       if (idx !== flyoverIdx) { flyoverIdx = idx; ui.setFlyoverLabel(pin.name); }
       const ang = flyoverTime * 0.22;
@@ -220,7 +232,7 @@ async function main() {
       camera.lookAt(pin.x, heightAt(pin.x, pin.z) + 5, pin.z);
     }
 
-    const fc = window.toolkit?.freeCam; // debug: a free camera { pos: [x, y, z], at: [x, y, z] }
+    const fc = globalThis.toolkit?.freeCam; // debug: a free camera { pos: [x, y, z], at: [x, y, z] }
     if (fc) { camera.position.set(...fc.pos); camera.lookAt(...fc.at); }
     sky.update(camera.position); trees.update(camera.position);
     renderer.render(scene, camera);
@@ -241,7 +253,7 @@ async function main() {
   console.info('toolkit: built', info);
 
   let last = performance.now();
-  renderer.setAnimationLoop(t => { frame(Math.min(0.1, (t - last) / 1000)); last = t; });
+  renderer.setAnimationLoop(t => { frame(Math.max(0, Math.min(0.1, (t - last) / 1000))); last = t; });
   clearTimeout(slow);
   bar(1, '');
   $('loading').classList.add('done');

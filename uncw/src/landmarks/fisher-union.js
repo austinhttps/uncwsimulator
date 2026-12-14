@@ -30,11 +30,15 @@ export default function build({ THREE, building, heightAt, palette, paint, merge
     return paint(out, hex);
   };
 
-  // Convert flat ring [x0, z0, x1, z1, ...] into local [x - cx, z - cz] pairs
-  const ring = building.rings?.[0] || [x0, z0, x1, z0, x1, z1, x0, z1];
+  // Convert ring (either [[x, z], ...] from buildings.js toPts or flat [x0, z0, ...]) into local [x - cx, z - cz]
+  const ring = building.rings?.[0] || [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
   const pts = [];
-  for (let i = 0; i < ring.length; i += 2) {
-    pts.push([ring[i] - cx, ring[i + 1] - cz]);
+  if (Array.isArray(ring[0])) {
+    for (const p of ring) pts.push([p[0] - cx, p[1] - cz]);
+  } else {
+    for (let i = 0; i < ring.length; i += 2) {
+      pts.push([ring[i] - cx, ring[i + 1] - cz]);
+    }
   }
 
   function makeRingShape(points, outset = 0) {
