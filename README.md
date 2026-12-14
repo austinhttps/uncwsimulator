@@ -2,6 +2,8 @@
 
 *An Unofficial 3D Campus Simulator of UNC Wilmington*
 
+**Live site:** https://uncw.austinmirando.com
+
 Explore the University of North Carolina Wilmington in your browser—from the Clock Tower and Chancellor's Walk to Randall Library, Fisher University Union, Hoggard Hall, Alderman Hall, and Trask Coliseum—bathed in warm coastal Carolina golden-hour light.
 
 > **Note:** This is an **unofficial** project and is not affiliated with or endorsed by the University of North Carolina Wilmington. No official UNCW seal is used.
@@ -44,20 +46,34 @@ Touch controls (virtual joystick, drag-to-look, and action buttons) are availabl
 
 ## Running Locally
 
-No build step or npm dependencies are required—just Python 3 and a modern browser:
+No build step or npm dependencies are required to run locally—just Python 3 and a modern browser:
 
 ```sh
-cd uncw
 python tools/serve.py 5390
 ```
 
 Then open `http://127.0.0.1:5390/` in your browser.
 
-To re-fetch the UNCW OpenStreetMap & elevation data into `uncw/data/uncw.json`:
+To build the static production bundle (`dist/`) and run the headless Chrome boot & WebGL checks:
+
+```sh
+npm install
+npm run build
+npm run check:dev
+npm run check
+```
+
+To re-fetch the UNCW OpenStreetMap & elevation data into `data/uncw.json`:
 
 ```sh
 python tools/fetch_campus.py --name uncw --center 34.226722,-77.871966 --radius 800
 ```
+
+---
+
+## License
+
+This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
 
 ---
 

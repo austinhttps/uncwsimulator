@@ -1,5 +1,6 @@
 **/node_modules/
 **/.snaps/
 **/dist/
+.wrangler/
 *.pyc
 __pycache__/
