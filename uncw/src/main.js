@@ -15,6 +15,8 @@ import { installDebug } from './debug.js';
 import { LANDMARKS, buildLandmarks } from './landmarks/index.js';
 import { toPts, inside, area } from './geom.js';
 import { createTouchControls } from './touch.js';
+import { createSpiritRock, SPIRIT_ROCK_POS } from './spirit-rock.js';
+import { createAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const bar = (p, text) => { $('bar').style.transform = `scaleX(${p})`; if (text) $('status').textContent = text; };
@@ -69,11 +71,16 @@ async function main() {
 
   const HINT_WALK = 'Click to look · WASD to walk · Shift to run · Space to jump · B to longboard';
   const HINT_BOARD = 'Longboarding · W/A/S/D carve · Shift kick-push · Space ollie · B dismount';
-  let player;
+  const audio = createAudio();
+  const unlockAudio = () => audio.unlock();
+  addEventListener('pointerdown', unlockAudio, { once: true });
+  addEventListener('keydown', unlockAudio, { once: true });
+
+  let player, spiritRock;
   const touch = createTouchControls({
     onJump: () => player?.jump(),
     onToggleBoard: () => player?.toggleBoard(),
-    onInteract: () => {},
+    onInteract: () => spiritRock?.interact(),
     onToggleMap: () => {},
   });
   player = createPlayer({
@@ -84,6 +91,15 @@ async function main() {
     },
   });
   scene.add(player.rig);
+  spiritRock = createSpiritRock({
+    heightAt,
+    onProximityChange: near => touch.setInteractVisible(near),
+    onModalToggle: open => player.setInputEnabled(!open),
+  });
+  scene.add(spiritRock.group);
+  addEventListener('keydown', e => {
+    if (e.code === 'KeyE' && !e.repeat && !spiritRock.isOpen()) spiritRock.interact();
+  });
   // spawn on Chancellor's Walk near (-152.9, -38.9), facing northeast toward Campus Commons (-122.6, -62.9)
   const spawnX = -152.9, spawnZ = -38.9, spawnYaw = Math.atan2(-(-122.6 - spawnX), -(-62.9 - spawnZ));
   for (let k = 0, a = 0; k < 400; k++, a += 0.7) {
@@ -107,16 +123,22 @@ async function main() {
   };
   addEventListener('resize', resize); resize();
 
+  let prevX = player.pos.x, prevZ = player.pos.z;
   const frame = dt => {
     player.update(dt);
+    const dx = player.pos.x - prevX, dz = player.pos.z - prevZ;
+    prevX = player.pos.x; prevZ = player.pos.z;
+    const speed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
+    spiritRock.update(player.pos);
+    audio.update({ dt, speed, phase: player.state.phase, ground: player.state.ground, riding: player.riding });
     const fc = window.toolkit?.freeCam; // debug: a free camera { pos: [x, y, z], at: [x, y, z] }
     if (fc) { camera.position.set(...fc.pos); camera.lookAt(...fc.at); }
     sky.update(camera.position); trees.update(camera.position);
     place(performance.now());
     renderer.render(scene, camera);
   };
-  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats };
-  installDebug({ renderer, frame, player, heightAt, info });
+  const info = { name, buildings: buildings.stats, landmarks: landmarks.stats, trees: trees.stats, spiritRock: SPIRIT_ROCK_POS };
+  installDebug({ renderer, frame, player, heightAt, info, spiritRock, audio });
   console.info('toolkit: built', info);
 
   let last = performance.now();
