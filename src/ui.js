@@ -598,11 +598,16 @@ export function createUI({
   player,
   audio,
   pins = [],
+  initialWeather = 'Clear',
   onModeChange,
   onTimeChange,
   onLiveCycleChange,
   onQualityChange,
+  onWeatherChange,
+  onRingChimes,
   onToggleMap,
+  onStartTimeTrial,
+  onTogglePhotoMode,
 } = {}) {
   injectStyles();
 
@@ -812,6 +817,31 @@ export function createUI({
   syncQualityButtons();
   qualityField.append(qualityRow);
 
+  // Coastal Weather
+  const weatherField = el('div', 'cw-field');
+  weatherField.append(el('div', 'cw-label-row', 'Coastal Weather'));
+  const weatherRow = el('div', 'cw-seg');
+  const weatherButtons = new Map();
+  let currentWeather = initialWeather;
+  function syncWeatherButtons() {
+    for (const [w, btn] of weatherButtons.entries()) {
+      btn.classList.toggle('active', w === currentWeather);
+    }
+  }
+  for (const w of ['Clear', 'Coastal Fog', 'Summer Squall']) {
+    const btn = el('button', 'cw-pill', w);
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      currentWeather = w;
+      syncWeatherButtons();
+      onWeatherChange?.(w);
+    });
+    weatherButtons.set(w, btn);
+    weatherRow.append(btn);
+  }
+  syncWeatherButtons();
+  weatherField.append(weatherRow);
+
   // Audio
   const audioField = el('div', 'cw-field');
   const audioLabelRow = el('div', 'cw-label-row');
@@ -840,14 +870,18 @@ export function createUI({
     audio?.setMuted?.(muteCheck.checked);
   });
   muteLabel.append(el('span', '', 'Mute All Audio'), muteCheck);
-  audioField.append(audioLabelRow, volSlider, muteLabel);
+  const chimesBtn = el('button', 'cw-pill', 'Ring Clock Tower Chimes');
+  chimesBtn.type = 'button';
+  chimesBtn.style.marginTop = '8px';
+  chimesBtn.addEventListener('click', () => onRingChimes?.());
+  audioField.append(audioLabelRow, volSlider, muteLabel, chimesBtn);
 
   // Controls & Credits
   const controlsBox = el('div', 'cw-controls-list');
   controlsBox.innerHTML =
     '<strong>Controls:</strong> Click canvas to look · <strong>WASD / Arrows</strong> Move · ' +
     '<strong>Shift</strong> Sprint / Kick-Push · <strong>Space</strong> Jump · ' +
-    '<strong>B</strong> Longboard · <strong>M</strong> Map · <strong>Esc</strong> Settings';
+    '<strong>B</strong> Longboard · <strong>P</strong> Photo Mode · <strong>M</strong> Map · <strong>Esc</strong> Settings';
 
   const creditsBox = el(
     'div',
@@ -857,6 +891,8 @@ export function createUI({
 
   settingsBody.append(
     timeField,
+    el('div', 'cw-section-sep'),
+    weatherField,
     el('div', 'cw-section-sep'),
     qualityField,
     el('div', 'cw-section-sep'),
@@ -877,7 +913,9 @@ export function createUI({
   const topLeft = el('div', 'cw-hud-top-left');
   const hudMenuBtn = el('button', 'cw-pill', 'Menu');
   const hudMapBtn = el('button', 'cw-pill', 'Map (M)');
-  topLeft.append(hudMenuBtn, hudMapBtn);
+  const hudTrialBtn = el('button', 'cw-pill', 'Time Trial');
+  const hudPhotoBtn = el('button', 'cw-pill', 'Photo (P)');
+  topLeft.append(hudMenuBtn, hudMapBtn, hudTrialBtn, hudPhotoBtn);
 
   const placeBanner = el('div', 'cw-place-banner cw-glass');
 
@@ -942,6 +980,8 @@ export function createUI({
 
   hudMenuBtn.addEventListener('click', () => setMode('settings'));
   hudMapBtn.addEventListener('click', () => onToggleMap?.());
+  hudTrialBtn.addEventListener('click', () => onStartTimeTrial?.());
+  hudPhotoBtn.addEventListener('click', () => onTogglePhotoMode?.());
 
   // ---- Public Helpers ----
   function showPlace(name) {
@@ -996,6 +1036,8 @@ export function createUI({
   return {
     getMode: () => mode,
     setMode,
+    setHudVisible(v) { playHud.classList.toggle('cw-hidden', !v || mode !== 'play'); },
+    syncWeather(w) { currentWeather = w; syncWeatherButtons(); },
     showPlace,
     setFlyoverLabel,
     updateBoardState,

@@ -63,6 +63,8 @@ export function createAudio() {
   let masterGain = null;
   let breezeFilter = null;
   let breezeGain = null;
+  let rainFilter = null;
+  let rainGain = null;
   let rollFilter = null;
   let rollGain = null;
   let stepFilter = null;
@@ -70,6 +72,7 @@ export function createAudio() {
   let seamGain = null;
 
   let breezeTime = 0;
+  let rainLevel = 0;
   let seamDist = 0;
   let prevPhase = 0;
   let hasPrevPhase = false;
@@ -146,7 +149,61 @@ export function createAudio() {
     seamFilter.connect(seamGain);
     seamGain.connect(masterGain);
 
+    // Rain bed for Summer Squall weather
+    rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'bandpass';
+    rainFilter.frequency.setValueAtTime(1600, now);
+    rainFilter.Q.setValueAtTime(0.6, now);
+
+    rainGain = ctx.createGain();
+    rainGain.gain.setValueAtTime(rainLevel * 0.16, now);
+
+    noiseSource.connect(rainFilter);
+    rainFilter.connect(rainGain);
+    rainGain.connect(masterGain);
+
     noiseSource.start(now);
+  }
+
+  function playChimes(distanceMeters = 0) {
+    unlock();
+    if (!ctx || ctx.state !== 'running' || muted) return;
+    const atten = Math.max(0.08, Math.min(1, 1 - Math.max(0, distanceMeters - 30) / 380));
+    // Westminster Quarters melody (E4, F#4, G#4, B3)
+    const notes = [329.63, 369.99, 415.30, 246.94, 329.63, 415.30, 369.99, 246.94];
+    const base = ctx.currentTime + 0.04;
+    notes.forEach((freq, idx) => {
+      const t = base + idx * 0.62 + (idx >= 4 ? 0.35 : 0);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.14 * atten, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.85);
+      gain.connect(masterGain);
+
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, t);
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(freq * 2.0, t);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.28, t);
+
+      osc1.connect(gain);
+      osc2.connect(g2);
+      g2.connect(gain);
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + 1.9);
+      osc2.stop(t + 1.9);
+    });
+  }
+
+  function setRain(intensity) {
+    rainLevel = Math.max(0, Math.min(1, Number(intensity) || 0));
+    if (ctx && rainGain) {
+      rainGain.gain.setTargetAtTime(rainLevel * 0.16, ctx.currentTime, 0.2);
+    }
   }
 
   function triggerFootstep(now, speed) {
@@ -257,6 +314,8 @@ export function createAudio() {
   return {
     unlock,
     update,
+    playChimes,
+    setRain,
     setMuted,
     isMuted,
     setVolume,

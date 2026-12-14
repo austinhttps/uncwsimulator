@@ -24,6 +24,11 @@ import { buildWater } from './water.js';
 import { buildProps } from './props.js';
 import { createStampBook } from './stampbook.js';
 import { buildWildlife } from './wildlife.js';
+import { API_BASE } from './config.js';
+import { createMultiplayer } from './multiplayer.js';
+import { createWeather } from './weather.js';
+import { createTimeTrial } from './timetrial.js';
+import { createPhotoMode } from './photomode.js';
 
 const $ = id => document.getElementById(id);
 const bar = (p, text) => { $('bar').style.transform = `scaleX(${p})`; if (text) $('status').textContent = text; };
@@ -90,7 +95,7 @@ async function main() {
   addEventListener('pointerdown', unlockAudio, { once: true });
   addEventListener('keydown', unlockAudio, { once: true });
 
-  let player, spiritRock, minimap, ui, stampBook;
+  let player, spiritRock, minimap, ui, stampBook, multiplayer, weather, timeTrial, photoMode;
   let liveCycle = false;
   let qualityMode = (() => { try { return localStorage.getItem('cw_quality_v1') || 'Auto'; } catch { return 'Auto'; } })();
   let autoScale = 1;
@@ -111,8 +116,9 @@ async function main() {
   scene.add(player.rig);
   spiritRock = createSpiritRock({
     heightAt,
+    apiBase: API_BASE,
     onProximityChange: near => touch.setInteractVisible(near),
-    onModalToggle: open => { if (ui?.getMode() === 'play') player.setInputEnabled(!open && !minimap?.isOpen()); },
+    onModalToggle: open => { if (ui?.getMode() === 'play') player.setInputEnabled(!open && !minimap?.isOpen() && !timeTrial?.isOpen() && !photoMode?.isActive()); },
   });
   scene.add(spiritRock.group);
 
@@ -146,6 +152,36 @@ async function main() {
     onModalToggle: open => { if (ui?.getMode() === 'play') player.setInputEnabled(!open && !spiritRock.isOpen()); },
   });
   stampBook = createStampBook({ pins: LANDMARK_PINS, onFastTravel: fastTravel });
+  weather = createWeather({ scene, audio });
+  multiplayer = createMultiplayer({
+    scene,
+    player,
+    apiBase: API_BASE,
+    onRockUpdate: rock => spiritRock.applyRemoteState(rock),
+  });
+  timeTrial = createTimeTrial({
+    scene,
+    heightAt,
+    player,
+    apiBase: API_BASE,
+    onModalToggle: open => { if (ui?.getMode() === 'play') player.setInputEnabled(!open && !minimap.isOpen() && !spiritRock.isOpen()); },
+  });
+  photoMode = createPhotoMode({
+    camera,
+    renderer,
+    player,
+    onToggle: active => {
+      const playing = ui?.getMode() === 'play';
+      player.setInputEnabled(playing && !active && !minimap.isOpen() && !spiritRock.isOpen());
+      ui.setHudVisible(!active);
+      minimap.setHudVisible(playing && !active);
+      stampBook.setHudVisible(playing && !active);
+      multiplayer.setHudVisible(playing && !active);
+      touch.setVisible(playing && !active);
+    },
+    onTimeChange: h => { setTimeOfDay(h); weather.applyLookModifiers(); ui.syncTimeSlider?.(h); },
+    onWeatherChange: w => { weather.setWeather(w); ui.syncWeather?.(w); },
+  });
 
   let lastW = 0, lastH = 0, lastDpr = 0;
   const applyQuality = (force = false) => {
@@ -168,31 +204,46 @@ async function main() {
 
   ui = createUI({
     player, audio, pins: LANDMARK_PINS,
+    initialWeather: weather.getWeather(),
     onModeChange: mode => {
       const playing = mode === 'play';
+      if (!playing && photoMode.isActive()) photoMode.exit();
       if (!playing && minimap.isOpen()) minimap.closeMap();
       if (!playing && spiritRock.isOpen()) spiritRock.closePainter();
-      player.setInputEnabled(playing && !minimap.isOpen() && !spiritRock.isOpen());
+      if (!playing && timeTrial.isOpen()) timeTrial.closeModal();
+      player.setInputEnabled(playing && !minimap.isOpen() && !spiritRock.isOpen() && !photoMode.isActive() && !timeTrial.isOpen());
       touch.setVisible(playing);
       minimap.setHudVisible(playing);
       stampBook.setHudVisible(playing);
-      if (playing) { prevX = player.pos.x; prevZ = player.pos.z; }
+      multiplayer.setHudVisible(playing);
+      if (playing) {
+        prevX = player.pos.x; prevZ = player.pos.z;
+        multiplayer.start();
+      }
     },
-    onTimeChange: h => setTimeOfDay(h),
+    onTimeChange: h => { setTimeOfDay(h); weather.applyLookModifiers(); },
     onLiveCycleChange: v => { liveCycle = !!v; },
     onQualityChange: q => { qualityMode = q; autoScale = 1; applyQuality(true); },
+    onWeatherChange: w => weather.setWeather(w),
+    onRingChimes: () => audio.playChimes(Math.hypot(player.pos.x + 122.6, player.pos.z + 62.9)),
     onToggleMap: () => minimap.toggleMap(),
+    onStartTimeTrial: () => timeTrial.start(),
+    onTogglePhotoMode: () => photoMode.toggle(),
   });
 
   addEventListener('keydown', e => {
     if (e.repeat || e.defaultPrevented) return;
     const mode = ui.getMode();
-    if (e.code === 'KeyE' && mode === 'play' && !spiritRock.isOpen() && !minimap.isOpen()) {
+    if (e.code === 'KeyP' && mode === 'play' && !spiritRock.isOpen() && !minimap.isOpen() && !timeTrial.isOpen()) {
+      photoMode.toggle();
+    } else if (e.code === 'KeyE' && mode === 'play' && !spiritRock.isOpen() && !minimap.isOpen() && !photoMode.isActive()) {
       spiritRock.interact();
-    } else if (e.code === 'KeyM' && mode === 'play' && !spiritRock.isOpen()) {
+    } else if (e.code === 'KeyM' && mode === 'play' && !spiritRock.isOpen() && !photoMode.isActive()) {
       minimap.toggleMap();
     } else if (e.code === 'Escape') {
-      if (minimap.isOpen()) minimap.closeMap();
+      if (photoMode.isActive()) photoMode.exit();
+      else if (timeTrial.isOpen()) timeTrial.closeModal();
+      else if (minimap.isOpen()) minimap.closeMap();
       else if (mode === 'play' && !spiritRock.isOpen()) ui.setMode('settings');
       else if (mode === 'settings') ui.setMode('play');
     }
@@ -278,6 +329,7 @@ async function main() {
   }
 
   let flyoverTime = 0, flyoverIdx = -1, frameSum = 0, frameCount = 0, fastWindows = 0;
+  let lastChimeHour = Math.floor(getTimeOfDay());
   const _flyTarget = new THREE.Vector3();
   const frame = dt => {
     U.uTime.value += dt;
@@ -286,20 +338,32 @@ async function main() {
     if (liveCycle) {
       const hour = (getTimeOfDay() + dt * 0.15) % 24;
       setTimeOfDay(hour);
+      weather.applyLookModifiers();
       ui.syncTimeSlider?.(hour);
+      const curH = Math.floor(hour);
+      if (curH !== lastChimeHour) {
+        lastChimeHour = curH;
+        audio.playChimes(Math.hypot(player.pos.x + 122.6, player.pos.z + 62.9));
+      }
     }
 
     if (mode === 'play') {
-      player.update(dt);
-      const dx = player.pos.x - prevX, dz = player.pos.z - prevZ;
-      prevX = player.pos.x; prevZ = player.pos.z;
-      const speed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
-      if (player.riding) ui.updateBoardState(true, speed);
-      spiritRock.update(player.pos);
-      stampBook.update(player.pos);
-      audio.update({ dt, speed, phase: player.state.phase, ground: player.state.ground, riding: player.riding });
-      minimap.update(player.pos, player.state.camYaw);
-      place(performance.now());
+      if (photoMode.isActive()) {
+        photoMode.update(dt);
+      } else {
+        player.update(dt);
+        const dx = player.pos.x - prevX, dz = player.pos.z - prevZ;
+        prevX = player.pos.x; prevZ = player.pos.z;
+        const speed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
+        if (player.riding) ui.updateBoardState(true, speed);
+        spiritRock.update(player.pos);
+        stampBook.update(player.pos);
+        timeTrial.update(dt);
+        audio.update({ dt, speed, phase: player.state.phase, ground: player.state.ground, riding: player.riding });
+        minimap.update(player.pos, player.state.camYaw);
+        place(performance.now());
+      }
+      multiplayer.update(dt, performance.now(), !photoMode.isActive());
     } else if (mode === 'customize') {
       player.rig.visible = true;
       const p = player.pos, ry = player.rig.rotation.y;
@@ -344,6 +408,7 @@ async function main() {
       ? _flyTarget.set(LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].x, heightAt(LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].x, LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].z), LANDMARK_PINS[Math.max(0, flyoverIdx) % LANDMARK_PINS.length].z)
       : player.pos;
     renderShadows(shadowFocus);
+    weather.update(dt, camera.position);
     sky.update(camera.position); trees.update(camera.position);
     renderer.render(scene, camera);
   };

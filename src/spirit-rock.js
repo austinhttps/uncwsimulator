@@ -459,8 +459,9 @@ function injectStyles() {
   document.head.appendChild(style);
 }
 
-export function createSpiritRock({ heightAt, onProximityChange, onModalToggle } = {}) {
+export function createSpiritRock({ heightAt, apiBase = '', onProximityChange, onModalToggle } = {}) {
   let state = loadState();
+  let updatedAt = 0;
   let near = false;
   let open = false;
 
@@ -523,10 +524,35 @@ export function createSpiritRock({ heightAt, onProximityChange, onModalToggle } 
   // DOM UI
   let promptEl = null;
   let backdropEl = null;
+  let subEl = null;
+  let statusEl = null;
   let colorInputEl = null;
   let textInputEl = null;
   let swatchEls = [];
   let activeColor = state.color;
+
+  function formatAgo(ts) {
+    if (!ts) return "Chancellor's Walk · Live Shared Rock";
+    const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (mins < 1) return "Chancellor's Walk · Painted just now";
+    if (mins < 60) return `Chancellor's Walk · Painted ${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    return `Chancellor's Walk · Painted ${hrs}h ago`;
+  }
+
+  function applyRemoteState(remote) {
+    if (!remote || !remote.color) return;
+    updatedAt = Number(remote.updatedAt) || 0;
+    paintRock(remote.color, remote.text ?? '');
+    if (subEl) subEl.textContent = formatAgo(updatedAt);
+  }
+
+  if (apiBase && typeof fetch === 'function') {
+    fetch(`${apiBase}/api/rock`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => { if (data?.color) applyRemoteState(data); })
+      .catch(() => {});
+  }
 
   function syncPrompt() {
     if (!promptEl) return;
@@ -566,6 +592,8 @@ export function createSpiritRock({ heightAt, onProximityChange, onModalToggle } 
     if (backdropEl) {
       syncSwatches(state.color);
       if (textInputEl) textInputEl.value = state.text;
+      if (subEl) subEl.textContent = apiBase ? formatAgo(updatedAt) : "Chancellor's Walk · Custom Coat & Stencil";
+      if (statusEl) statusEl.textContent = '';
       backdropEl.classList.add('open');
       if (typeof document !== 'undefined' && document.pointerLockElement) {
         document.exitPointerLock?.();
@@ -619,6 +647,7 @@ export function createSpiritRock({ heightAt, onProximityChange, onModalToggle } 
         <div class="uncw-rock-swatches"></div>
         <label class="uncw-rock-label" for="uncw-rock-message">Message (max 24 chars)</label>
         <input id="uncw-rock-message" class="uncw-rock-text-input" type="text" maxlength="24" placeholder="GO SEAHAWKS!" />
+        <div class="uncw-rock-status" style="min-height:16px;font-size:12px;color:#f6b8a8;margin-top:6px;"></div>
         <div class="uncw-rock-actions">
           <button type="button" class="uncw-rock-btn uncw-rock-btn-close">Close (Esc)</button>
           <button type="button" class="uncw-rock-btn uncw-rock-btn-paint">Paint</button>
@@ -649,12 +678,40 @@ export function createSpiritRock({ heightAt, onProximityChange, onModalToggle } 
     colorInputEl.addEventListener('input', e => syncSwatches(e.target.value));
     swatchesWrap.appendChild(colorInputEl);
 
+    subEl = backdropEl.querySelector('.uncw-rock-sub');
+    statusEl = backdropEl.querySelector('.uncw-rock-status');
     textInputEl = backdropEl.querySelector('#uncw-rock-message');
     const closeBtn = backdropEl.querySelector('.uncw-rock-btn-close');
     const paintBtn = backdropEl.querySelector('.uncw-rock-btn-paint');
 
-    const applyAndClose = () => {
-      paintRock(activeColor, textInputEl.value);
+    const applyAndClose = async () => {
+      const nextColor = activeColor;
+      const nextText = textInputEl.value;
+      if (apiBase && typeof fetch === 'function') {
+        paintBtn.disabled = true;
+        if (statusEl) statusEl.textContent = '';
+        try {
+          const res = await fetch(`${apiBase}/api/rock`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ color: nextColor, text: nextText }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            if (statusEl) statusEl.textContent = data.error || 'Could not save paint job.';
+            paintBtn.disabled = false;
+            return;
+          }
+          if (data.rock) applyRemoteState(data.rock);
+          else paintRock(nextColor, nextText);
+          paintBtn.disabled = false;
+          closePainter();
+          return;
+        } catch {
+          paintBtn.disabled = false;
+        }
+      }
+      paintRock(nextColor, nextText);
       closePainter();
     };
 
@@ -701,6 +758,7 @@ export function createSpiritRock({ heightAt, onProximityChange, onModalToggle } 
     closePainter,
     isOpen: () => open,
     paintRock,
+    applyRemoteState,
     getState: () => ({ ...state }),
   };
 }
