@@ -89,7 +89,9 @@ function prototypes() {
 export function buildTrees(data, heightAt, buildings, ground) {
   const r = rng(42), pts = [];
   const inBuilding = (x, z) => buildings.grid.at(x, z).some(b => inside(b.rings, x, z));
-  const free = (x, z) => !ground.blocked(x, z) && ![[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([a, b]) => inBuilding(x + a, z + b));
+  const clearZones = [[-122.6, -62.9, 16], [-148.5, -34.0, 8], [-158.0, 54.0, 10]];
+  const inClear = (x, z) => clearZones.some(([cx, cz, rad]) => (x - cx) ** 2 + (z - cz) ** 2 < rad * rad);
+  const free = (x, z) => !ground.blocked(x, z) && !inClear(x, z) && ![[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([a, b]) => inBuilding(x + a, z + b));
   for (let i = 0; i < data.trees.length; i += 2) if (!inBuilding(data.trees[i], data.trees[i + 1])) pts.push([data.trees[i], data.trees[i + 1], r() < 0.15 ? 1 : 0]);
 
   // clustered scatter: jittered grid, kept where a low-frequency noise field is high (groves) and the ground is free

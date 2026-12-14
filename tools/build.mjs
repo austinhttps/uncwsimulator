@@ -79,6 +79,13 @@ if (!transformedHtml.includes(`src="${entryRelPath}"`)) {
 }
 fs.writeFileSync(path.join(distDir, 'index.html'), transformedHtml, 'utf8');
 
+// 4b. Copy assets/og-preview.png if present
+const ogSrc = path.join(rootDir, 'assets', 'og-preview.png');
+if (fs.existsSync(ogSrc)) {
+  fs.mkdirSync(path.join(distDir, 'assets'), { recursive: true });
+  fs.copyFileSync(ogSrc, path.join(distDir, 'assets', 'og-preview.png'));
+}
+
 // 5. Write dist/_headers
 const headers = `/assets/*
   Cache-Control: public, max-age=31536000, immutable
